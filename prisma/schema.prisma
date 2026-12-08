@@ -1,0 +1,249 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  CASHIER
+  CUSTOMER
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPING
+  DELIVERED
+  CANCELLED
+}
+
+enum OrderSource {
+  ONLINE
+  MANUAL
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+  TRANSFER_QR
+}
+
+enum PaymentProvider {
+  MOCKPAY
+  EXTERNAL
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+model User {
+  id           String  @id @default(uuid()) @db.Uuid
+  email        String  @unique @db.Text
+  passwordHash String  @db.Text
+  role         UserRole
+
+  addresses            Address[]
+  openedCashRegisters  CashRegister[] @relation("CashRegisterOpenedBy")
+  closedCashRegisters  CashRegister[] @relation("CashRegisterClosedBy")
+  sales                Sale[]
+  customerOrders       Order[]        @relation("OrderCustomer")
+  createdOrders        Order[]        @relation("OrderCreatedBy")
+  verifiedPayments     Payment[]      @relation("PaymentVerifiedBy")
+
+  @@map("users")
+}
+
+model Address {
+  id               String  @id @default(uuid()) @db.Uuid
+  userId           String  @db.Uuid
+  recipient        String  @db.Text
+  phone            String  @db.Text
+  address          String  @db.Text
+  addressReference String? @db.Text
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+model Category {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @unique @db.Text
+  description String? @db.Text
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id             String  @id @default(uuid()) @db.Uuid
+  categoryId     String  @db.Uuid
+  name           String  @db.Text
+  description    String? @db.Text
+  acquisitionCost Decimal @db.Decimal(12, 2)
+  salePrice      Decimal @db.Decimal(12, 2)
+  stock          Int
+  isActive       Boolean @default(true)
+
+  category  Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  saleItems SaleItem[]
+  orderItems OrderItem[]
+
+  @@index([categoryId])
+  @@index([isActive])
+  @@map("products")
+}
+
+model CashRegister {
+  id             String    @id @default(uuid()) @db.Uuid
+  openedById     String    @db.Uuid
+  closedById     String?   @db.Uuid
+  openingAmount  Decimal   @db.Decimal(12, 2)
+  closingAmount  Decimal?  @db.Decimal(12, 2)
+  expectedCash   Decimal?  @db.Decimal(12, 2)
+  difference     Decimal?  @db.Decimal(12, 2)
+  openedAt       DateTime  @db.Timestamptz(6)
+  closedAt       DateTime? @db.Timestamptz(6)
+
+  openedBy User  @relation("CashRegisterOpenedBy", fields: [openedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  closedBy User? @relation("CashRegisterClosedBy", fields: [closedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  sales    Sale[]
+
+  @@index([openedById])
+  @@index([closedById])
+  @@index([closedAt])
+  @@map("cash_registers")
+}
+
+model Sale {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @db.Uuid
+  cashRegisterId String       @db.Uuid
+  total         Decimal       @db.Decimal(12, 2)
+  paymentMethod PaymentMethod
+  createdAt     DateTime      @db.Timestamptz(6)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cashRegister CashRegister @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  items        SaleItem[]
+
+  @@index([userId])
+  @@index([cashRegisterId])
+  @@index([createdAt])
+  @@map("sales")
+}
+
+model SaleItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  saleId    String  @db.Uuid
+  productId String  @db.Uuid
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+
+  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+model Order {
+  id                 String      @id @default(uuid()) @db.Uuid
+  userId             String?     @db.Uuid
+  createdById        String?     @db.Uuid
+  status             OrderStatus
+  source             OrderSource
+  recipient          String      @db.Text
+  phone              String      @db.Text
+  deliveryAddress    String      @db.Text
+  deliveryReferences String?     @db.Text
+  total              Decimal     @db.Decimal(12, 2)
+  createdAt          DateTime    @db.Timestamptz(6)
+
+  user      User? @relation("OrderCustomer", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdBy User? @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  items    OrderItem[]
+  payments Payment[]
+
+  @@index([userId])
+  @@index([createdById])
+  @@index([status])
+  @@index([source])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  orderId   String  @db.Uuid
+  productId String  @db.Uuid
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+
+  order       Order                @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  product     Product              @relation(fields: [productId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reservation InventoryReservation?
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+model InventoryReservation {
+  id          String            @id @default(uuid()) @db.Uuid
+  orderItemId String            @unique @db.Uuid
+  quantity    Int
+  status      ReservationStatus
+  createdAt   DateTime          @db.Timestamptz(6)
+  expiresAt   DateTime          @db.Timestamptz(6)
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([status])
+  @@index([expiresAt])
+  @@map("inventory_reservations")
+}
+
+model Payment {
+  id                    String         @id @default(uuid()) @db.Uuid
+  orderId               String         @db.Uuid
+  verifiedById          String?        @db.Uuid
+  provider              PaymentProvider
+  method                PaymentMethod
+  status                PaymentStatus
+  amount                Decimal        @db.Decimal(12, 2)
+  currency              String         @default("USD") @db.Text
+  externalTransactionId String?        @unique @db.Text
+  checkoutUrl           String?        @db.Text
+  failureReason         String?        @db.Text
+  createdAt             DateTime       @db.Timestamptz(6)
+  notificationReceivedAt DateTime?     @db.Timestamptz(6)
+  verifiedAt            DateTime?      @db.Timestamptz(6)
+
+  order      Order @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  verifiedBy User? @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([orderId])
+  @@index([verifiedById])
+  @@index([status])
+  @@index([provider])
+  @@map("payments")
+}
