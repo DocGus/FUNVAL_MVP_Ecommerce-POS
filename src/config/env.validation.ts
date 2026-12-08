@@ -7,6 +7,7 @@ type Environment = {
   MOCKPAY_BASE_URL: string;
   MOCKPAY_SECRET_KEY: string;
   MOCKPAY_CURRENCY: string;
+  CORS_ORIGIN?: string;
 };
 
 export function validateEnvironment(
@@ -111,5 +112,9 @@ if (
     MOCKPAY_BASE_URL: config.MOCKPAY_BASE_URL as string,
     MOCKPAY_SECRET_KEY: config.MOCKPAY_SECRET_KEY as string,
     MOCKPAY_CURRENCY: currency as string,
+    CORS_ORIGIN:
+      typeof config.CORS_ORIGIN === 'string'
+        ? config.CORS_ORIGIN
+        : undefined,
   };
 }
