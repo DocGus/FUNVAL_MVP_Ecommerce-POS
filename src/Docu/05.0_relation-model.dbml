@@ -1,0 +1,380 @@
+# relation-model.dbml
+
+```dbml
+// Modelo relacional propuesto para PostgreSQL.
+// Basado en los requerimientos funcionales, las reglas de negocio,
+// la propuesta de entidades y el diagrama entidad-relación.
+//
+// Este documento representa el diseño propuesto.
+// No corresponde todavía a un schema.prisma ni a una migración SQL.
+// Los nombres físicos de las tablas se proponen en minúsculas y plural.
+
+// ==========================================
+// ENUMERACIONES
+// ==========================================
+
+Enum UserRole {
+  ADMIN
+  CASHIER
+  CUSTOMER
+}
+
+Enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPING
+  DELIVERED
+  CANCELLED
+}
+
+Enum OrderSource {
+  ONLINE
+  MANUAL
+}
+
+Enum PaymentMethod {
+  CARD
+  CASH
+  TRANSFER_QR
+}
+
+Enum PaymentProvider {
+  MOCKPAY
+  EXTERNAL
+}
+
+Enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+Enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  CONSUMED
+}
+
+// ==========================================
+// TABLAS
+// ==========================================
+
+Table users {
+  id uuid [pk]
+  email text [not null, unique]
+  passwordHash text [not null]
+  role UserRole [not null]
+
+  Note: 'Representa a los administradores, cajeros y clientes. email conserva el valor literal enviado y es único; passwordHash contiene un hash bcrypt de una contraseña de 8 a 72 caracteres.'
+}
+
+Table addresses {
+  id uuid [pk]
+  userId uuid [not null]
+  recipient text [not null]
+  phone text [not null]
+  address text [not null]
+  addressReference text
+
+  Indexes {
+    userId
+  }
+
+  Note: 'Direcciones guardadas por los clientes. Los datos utilizados en cada pedido se conservan también como una copia histórica en orders.'
+}
+
+Table categories {
+  id uuid [pk]
+  name text [not null, unique]
+  description text
+
+  Note: 'Clasifica los productos del catálogo.'
+}
+
+Table products {
+  id uuid [pk]
+  categoryId uuid [not null]
+  name text [not null]
+  description text
+  acquisitionCost numeric(12,2) [not null]
+  salePrice numeric(12,2) [not null]
+  stock int [not null]
+  isActive boolean [not null, default: true]
+
+  Indexes {
+    categoryId
+    isActive
+  }
+
+  Note: 'El stock representa la existencia física. El stock reservado se obtiene de las reservas activas y no se almacena duplicado en esta tabla.'
+}
+
+Table cash_registers {
+  id uuid [pk]
+  openedById uuid [not null]
+  closedById uuid
+  openingAmount numeric(12,2) [not null]
+  closingAmount numeric(12,2)
+  expectedCash numeric(12,2)
+  difference numeric(12,2)
+  openedAt timestamptz [not null]
+  closedAt timestamptz
+
+  Indexes {
+    openedById
+    closedById
+    closedAt
+  }
+
+  Note: 'Registra la apertura y cierre de caja. Mientras está abierta, los campos de cierre y conciliación son nulos. Al cerrarse, todos deben tener valores. El sistema permite una sola caja abierta globalmente.'
+}
+
+Table sales {
+  id uuid [pk]
+  userId uuid [not null]
+  cashRegisterId uuid [not null]
+  total numeric(12,2) [not null]
+  paymentMethod PaymentMethod [not null]
+  createdAt timestamptz [not null]
+
+  Indexes {
+    userId
+    cashRegisterId
+    createdAt
+  }
+
+  Note: 'Registra las ventas realizadas en el punto de venta. Cada venta debe pertenecer a una caja abierta.'
+}
+
+Table sale_items {
+  id uuid [pk]
+  saleId uuid [not null]
+  productId uuid [not null]
+  quantity int [not null]
+  unitPrice numeric(12,2) [not null]
+
+  Indexes {
+    saleId
+    productId
+  }
+
+  Note: 'Detalle de productos vendidos. unitPrice conserva el precio histórico al momento de la venta. El subtotal se calcula mediante quantity * unitPrice.'
+}
+
+Table orders {
+  id uuid [pk]
+  userId uuid
+  createdById uuid
+  status OrderStatus [not null]
+  source OrderSource [not null]
+  recipient text [not null]
+  phone text [not null]
+  deliveryAddress text [not null]
+  deliveryReferences text
+  total numeric(12,2) [not null]
+  createdAt timestamptz [not null]
+
+  Indexes {
+    userId
+    createdById
+    status
+    source
+    createdAt
+  }
+
+  Note: 'Registra pedidos en línea y manuales. Para ONLINE, userId es obligatorio y createdById debe ser nulo. Para MANUAL, createdById es obligatorio y userId puede ser nulo.'
+}
+
+Table order_items {
+  id uuid [pk]
+  orderId uuid [not null]
+  productId uuid [not null]
+  quantity int [not null]
+  unitPrice numeric(12,2) [not null]
+
+  Indexes {
+    orderId
+    productId
+  }
+
+  Note: 'Detalle del pedido. unitPrice conserva el precio histórico al momento de crear el pedido. El subtotal se calcula mediante quantity * unitPrice.'
+}
+
+Table inventory_reservations {
+  id uuid [pk]
+  orderItemId uuid [not null, unique]
+  quantity int [not null]
+  status ReservationStatus [not null]
+  createdAt timestamptz [not null]
+  expiresAt timestamptz [not null]
+
+  Indexes {
+    status
+    expiresAt
+  }
+
+  Note: 'Reserva temporal asociada a un detalle de pedido. Cada order_item puede tener como máximo una reserva. Vence 15 minutos después de crear el pedido.'
+}
+
+Table payments {
+  id uuid [pk]
+  orderId uuid [not null]
+  verifiedById uuid
+  provider PaymentProvider [not null]
+  method PaymentMethod [not null]
+  status PaymentStatus [not null]
+  amount numeric(12,2) [not null]
+  currency text [not null]
+  externalTransactionId text [unique]
+  checkoutUrl text
+  failureReason text
+  createdAt timestamptz [not null]
+  notificationReceivedAt timestamptz
+  verifiedAt timestamptz
+
+  Indexes {
+    orderId
+    verifiedById
+    status
+    provider
+  }
+
+  Note: 'Registra los intentos y resultados de pago. checkoutUrl y externalTransactionId se guardan cuando MockPay devuelve una intención. verifiedById y verifiedAt se utilizan para pagos externos verificados por personal interno. externalTransactionId debe ser único cuando tenga valor. USD es la moneda inicial propuesta, pendiente de validación práctica con MockPay.'
+}
+
+// ==========================================
+// RELACIONES
+// ==========================================
+
+// Usuarios y direcciones
+Ref: addresses.userId > users.id
+
+// Categorías y productos
+Ref: products.categoryId > categories.id
+
+// Usuarios y caja
+Ref: cash_registers.openedById > users.id
+Ref: cash_registers.closedById > users.id
+
+// Usuarios, ventas y caja
+Ref: sales.userId > users.id
+Ref: sales.cashRegisterId > cash_registers.id
+
+// Ventas y detalles
+Ref: sale_items.saleId > sales.id
+Ref: sale_items.productId > products.id
+
+// Usuarios y pedidos
+Ref: orders.userId > users.id
+Ref: orders.createdById > users.id
+
+// Pedidos y detalles
+Ref: order_items.orderId > orders.id
+Ref: order_items.productId > products.id
+
+// Detalles de pedido y reservas
+Ref: inventory_reservations.orderItemId - order_items.id
+
+// Pedidos y pagos
+Ref: payments.orderId > orders.id
+Ref: payments.verifiedById > users.id
+```
+
+## Restricciones y validaciones adicionales
+
+Las siguientes reglas complementan la estructura DBML y deberán implementarse en PostgreSQL y/o en la lógica del backend.
+
+### 1. Restricciones numéricas
+
+Se deberán aplicar restricciones para impedir valores inválidos:
+
+| Tabla | Campo | Restricción |
+|---|---|---|
+| products | stock | Mayor o igual a cero |
+| products | acquisitionCost | Mayor o igual a cero |
+| products | salePrice | Mayor o igual a cero |
+| sales | total | Mayor o igual a cero |
+| sale_items | quantity | Mayor que cero |
+| sale_items | unitPrice | Mayor o igual a cero |
+| orders | total | Mayor o igual a cero |
+| order_items | quantity | Mayor que cero |
+| order_items | unitPrice | Mayor o igual a cero |
+| inventory_reservations | quantity | Mayor que cero |
+| payments | amount | Mayor o igual a cero |
+| cash_registers | openingAmount | Mayor o igual a cero |
+| cash_registers | closingAmount | Mayor o igual a cero, cuando exista |
+
+Estas restricciones podrán implementarse mediante `CHECK` en PostgreSQL y validaciones DTO en NestJS.
+
+### 2. Consistencia condicional de pedidos
+
+La relación entre el origen del pedido y sus usuarios deberá respetar estas condiciones:
+
+| Origen | userId | createdById |
+|---|---|---|
+| ONLINE | Obligatorio | Nulo |
+| MANUAL | Opcional | Obligatorio |
+
+La regla deberá validarse en el backend y podrá reforzarse mediante una restricción `CHECK` en PostgreSQL.
+
+### 3. Consistencia del cierre de caja
+
+Una caja abierta deberá cumplir:
+
+- `closedAt` nulo.
+- `closedById` nulo.
+- `closingAmount` nulo.
+- `expectedCash` nulo.
+- `difference` nulo.
+
+Una caja cerrada deberá cumplir:
+
+- `closedAt` obligatorio.
+- `closedById` obligatorio.
+- `closingAmount` obligatorio.
+- `expectedCash` obligatorio.
+- `difference` obligatorio.
+
+Esta consistencia podrá garantizarse mediante una restricción `CHECK`.
+
+### 4. Una sola caja abierta global
+
+El sistema permitirá una única caja abierta de forma global.
+
+Esta condición deberá garantizarse en PostgreSQL mediante un índice único parcial sobre las cajas cuyo `closedAt` sea nulo.
+
+El índice deberá incorporarse mediante SQL en la migración correspondiente.
+
+### 5. Reglas de negocio gestionadas por el backend
+
+Las siguientes reglas no quedan garantizadas únicamente mediante las relaciones DBML:
+
+- Reservas de inventario con vigencia de 15 minutos.
+- Liberación automática de reservas vencidas mediante `@nestjs/schedule` y un método `@Cron('* * * * *')` que se ejecuta cada minuto.
+- La disponibilidad excluye reservas desde su `expiresAt`, aunque la tarea programada aún no haya actualizado el estado persistido.
+- Descuento definitivo del inventario al confirmar un pago.
+- Prevención de confirmaciones y descuentos duplicados.
+- Bloqueo de modificaciones del pedido mientras exista un intento de pago pendiente.
+- Validación de stock disponible antes de crear una venta o pedido.
+- Validación de que las ventas POS pertenezcan a una caja abierta.
+- Conciliación del efectivo al cerrar la caja.
+
+## Consideraciones de implementación
+
+- Los nombres físicos de las tablas se proponen en minúsculas y plural.
+- Los nombres de modelos de Prisma podrán mantenerse en singular mediante `@@map`, por ejemplo `User` para `users` y `Order` para `orders`.
+- Los campos opcionales se representan sin la restricción `[not null]`.
+- Los identificadores externos de pago son únicos cuando tienen valor.
+- Los enums se almacenan técnicamente en inglés y se traducen en la interfaz.
+- Los importes utilizan `numeric(12,2)` como precisión monetaria propuesta.
+- La moneda del sistema todavía está pendiente de confirmación.
+- Los subtotales de los detalles se calculan mediante `quantity * unitPrice`; no se almacenan como columnas independientes.
+- Los totales de ventas y pedidos se calculan desde sus detalles y se almacenan como referencia histórica de cada operación.
+
+## Estado del documento
+
+Este archivo representa la propuesta del modelo relacional del proyecto POS & E-commerce.
+
+Servirá como referencia para elaborar posteriormente el esquema de Prisma y las migraciones de PostgreSQL.
+
+Las restricciones específicas de PostgreSQL, las validaciones del backend y los tipos definitivos deberán comprobarse durante la implementación.
