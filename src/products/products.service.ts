@@ -5,12 +5,16 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { InventoryService } from '../inventory/inventory.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inventoryService: InventoryService,
+  ) {}
 
   async findAll(categoryId?: string, isInternal = false) {
     const products = await this.prisma.product.findMany({
@@ -23,8 +27,17 @@ export class ProductsService {
       },
     });
 
+    const reservedQuantities =
+      await this.inventoryService.getReservedQuantities(
+        products.map((product) => product.id),
+      );
+
     return products.map((product) =>
-      this.formatProduct(product, isInternal),
+      this.formatProduct(
+        product,
+        isInternal,
+        reservedQuantities.get(product.id) ?? 0,
+      ),
     );
   }
 
@@ -40,7 +53,14 @@ export class ProductsService {
       throw new NotFoundException('Producto no encontrado');
     }
 
-    return this.formatProduct(product, isInternal);
+    const reservedQuantities =
+      await this.inventoryService.getReservedQuantities([product.id]);
+
+    return this.formatProduct(
+      product,
+      isInternal,
+      reservedQuantities.get(product.id) ?? 0,
+    );
   }
 
   async create(dto: CreateProductDto) {
@@ -107,6 +127,39 @@ export class ProductsService {
     }
   }
 
+  private formatProduct<T extends {
+    id: string;
+    stock: number;
+    acquisitionCost: unknown;
+  }>(
+    product: T,
+    isInternal: boolean,
+    reservedQuantity: number,
+  ) {
+    const availableStock = product.stock - reservedQuantity;
+
+    if (isInternal) {
+      return {
+        ...product,
+        availableStock,
+      };
+    }
+
+    const {
+      acquisitionCost,
+      stock,
+      ...publicProduct
+    } = product;
+
+    void acquisitionCost;
+    void stock;
+
+    return {
+      ...publicProduct,
+      availableStock,
+    };
+  }
+
   private async ensureCategoryExists(categoryId: string): Promise<void> {
     const category = await this.prisma.category.findUnique({
       where: { id: categoryId },
@@ -116,20 +169,6 @@ export class ProductsService {
     if (!category) {
       throw new BadRequestException('La categoría indicada no existe');
     }
-  }
-
-  private formatProduct<T extends { acquisitionCost: unknown }>(
-    product: T,
-    isInternal: boolean,
-  ) {
-    if (isInternal) {
-      return product;
-    }
-
-    const { acquisitionCost, ...publicProduct } = product;
-    void acquisitionCost;
-
-    return publicProduct;
   }
 
   private isPrismaError(
