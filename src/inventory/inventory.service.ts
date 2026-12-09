@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   ConflictException,
@@ -214,6 +215,166 @@ export class InventoryService {
           },
         },
       });
+    });
+  }
+
+  /**
+   * Consume las reservas de un pedido y descuenta el inventario físico.
+   *
+   * Devuelve false si las reservas no son válidas o ya vencieron.
+   * Los errores de base de datos se propagan para revertir la transacción.
+   */
+  async consumeOrderReservations(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+  ): Promise<boolean> {
+    const orderItems = await tx.orderItem.findMany({
+      where: { orderId },
+    });
+
+    if (orderItems.length === 0) {
+      return false;
+    }
+
+    const productIds = [
+      ...new Set(orderItems.map((item) => item.productId)),
+    ];
+
+    await this.lockProducts(tx, productIds);
+
+    // Capturamos la hora después de obtener los bloqueos.
+    const now = new Date();
+
+    const reservations = await tx.inventoryReservation.findMany({
+      where: {
+        status: ReservationStatus.ACTIVE,
+        expiresAt: {
+          gt: now,
+        },
+        orderItem: {
+          orderId,
+        },
+      },
+    });
+
+    const reservationsByItem = new Map(
+      reservations.map((reservation) => [
+        reservation.orderItemId,
+        reservation,
+      ]),
+    );
+
+    for (const item of orderItems) {
+      const reservation = reservationsByItem.get(item.id);
+
+      if (
+        !reservation ||
+        reservation.quantity !== item.quantity
+      ) {
+        return false;
+      }
+    }
+
+    if (reservations.length !== orderItems.length) {
+      return false;
+    }
+
+    const quantitiesByProduct = new Map<string, number>();
+
+    for (const item of orderItems) {
+      const current = quantitiesByProduct.get(item.productId) ?? 0;
+
+      quantitiesByProduct.set(
+        item.productId,
+        current + item.quantity,
+      );
+    }
+
+    // Comprobamos todo el inventario antes de modificarlo.
+    for (const [productId, quantity] of quantitiesByProduct) {
+      const product = await tx.product.findUnique({
+        where: { id: productId },
+        select: {
+          id: true,
+          stock: true,
+        },
+      });
+
+      if (!product || product.stock < quantity) {
+        return false;
+      }
+    }
+
+    // Consumimos las reservas antes de descontar el stock.
+    // Si el número no coincide, lanzamos error para revertir la transacción.
+    const consumed = await tx.inventoryReservation.updateMany({
+      where: {
+        status: ReservationStatus.ACTIVE,
+        expiresAt: {
+          gt: now,
+        },
+        orderItem: {
+          orderId,
+        },
+      },
+      data: {
+        status: ReservationStatus.CONSUMED,
+      },
+    });
+
+    if (consumed.count !== orderItems.length) {
+      throw new ConflictException(
+        'No se pudieron consumir todas las reservas del pedido',
+      );
+    }
+
+    // Solo descontamos el stock después de validar y consumir las reservas.
+    for (const [productId, quantity] of quantitiesByProduct) {
+      await tx.product.update({
+        where: { id: productId },
+        data: {
+          stock: {
+            decrement: quantity,
+          },
+        },
+      });
+    }
+
+    return true;
+  }
+
+  /**
+   * Libera las reservas activas de un pedido.
+   */
+  async releaseOrderReservations(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+  ): Promise<void> {
+    const orderItems = await tx.orderItem.findMany({
+      where: { orderId },
+      select: {
+        productId: true,
+      },
+    });
+
+    if (orderItems.length === 0) {
+      return;
+    }
+
+    const productIds = orderItems.map((item) => item.productId);
+
+    await this.lockProducts(tx, productIds);
+
+    await tx.inventoryReservation.updateMany({
+      where: {
+        status: ReservationStatus.ACTIVE,
+        orderItem: {
+          orderId,
+        },
+      },
+      data: {
+        status: ReservationStatus.RELEASED,
+      },
     });
   }
 }

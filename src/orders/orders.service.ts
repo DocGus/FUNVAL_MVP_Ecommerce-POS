@@ -13,7 +13,6 @@ import {
   PaymentMethod,
   PaymentProvider,
   PaymentStatus,
-  ReservationStatus,
   Prisma,
 } from '../generated/prisma/client';
 
@@ -30,8 +29,6 @@ type AuthUser = {
 
 @Injectable()
 export class OrdersService {
-  private readonly reservationMinutes = 15;
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly inventory: InventoryService,
@@ -119,8 +116,10 @@ export class OrdersService {
     createdAt: Date,
     items: { id: string; quantity: number }[],
   ) {
+    const reservationMinutes = 15;
+
     const expiresAt = new Date(
-      createdAt.getTime() + this.reservationMinutes * 60 * 1000,
+      createdAt.getTime() + reservationMinutes * 60 * 1000,
     );
 
     if (expiresAt <= new Date()) {
@@ -131,111 +130,30 @@ export class OrdersService {
       data: items.map((item) => ({
         orderItemId: item.id,
         quantity: item.quantity,
-        status: ReservationStatus.ACTIVE,
+        status: 'ACTIVE',
         createdAt,
         expiresAt,
       })),
     });
   }
 
+  /**
+   * Delega el consumo de las reservas al InventoryService.
+   * El inventario y las reservas se modifican dentro de la
+   * transacción recibida.
+   */
   private async consumeReservations(
     tx: Prisma.TransactionClient,
     orderId: string,
-  ) {
-    const now = new Date();
-
-    const orderItems = await tx.orderItem.findMany({
-      where: { orderId },
-    });
-
-    if (orderItems.length === 0) {
-      throw new ConflictException('El pedido no contiene productos');
-    }
-
-    const productIds = [
-      ...new Set(orderItems.map((item) => item.productId)),
-    ];
-
-    // Bloqueamos los productos antes de comprobar las reservas.
-    await this.inventory.lockProducts(tx, productIds);
-
-    // Consultamos las reservas después de adquirir los bloqueos.
-    const reservations = await tx.inventoryReservation.findMany({
-      where: {
-        status: ReservationStatus.ACTIVE,
-        expiresAt: { gt: now },
-        orderItem: { orderId },
-      },
-    });
-
-    const reservationsByItem = new Map(
-      reservations.map((reservation) => [
-        reservation.orderItemId,
-        reservation,
-      ]),
+  ): Promise<void> {
+    const consumed = await this.inventory.consumeOrderReservations(
+      tx,
+      orderId,
     );
 
-    // Cada artículo debe tener una reserva activa por su cantidad exacta.
-    for (const item of orderItems) {
-      const reservation = reservationsByItem.get(item.id);
-
-      if (!reservation || reservation.quantity !== item.quantity) {
-        throw new ConflictException(
-          'Las reservas del pedido expiraron o no coinciden con sus cantidades',
-        );
-      }
-    }
-
-    if (reservations.length !== orderItems.length) {
+    if (!consumed) {
       throw new ConflictException(
-        'El pedido contiene reservas inconsistentes',
-      );
-    }
-
-    const quantities = new Map<string, number>();
-
-    for (const item of orderItems) {
-      quantities.set(
-        item.productId,
-        (quantities.get(item.productId) ?? 0) + item.quantity,
-      );
-    }
-
-    // Verificamos que todavía exista el inventario físico necesario.
-    for (const [productId, quantity] of quantities) {
-      const product = await tx.product.findUnique({
-        where: { id: productId },
-        select: { id: true, stock: true },
-      });
-
-      if (!product || product.stock < quantity) {
-        throw new ConflictException(
-          'No hay inventario físico suficiente para confirmar el pedido',
-        );
-      }
-    }
-
-    // Descontamos el inventario dentro de la transacción.
-    for (const [productId, quantity] of quantities) {
-      await tx.product.update({
-        where: { id: productId },
-        data: { stock: { decrement: quantity } },
-      });
-    }
-
-    // Consumimos únicamente las reservas que siguen activas y vigentes.
-    const result = await tx.inventoryReservation.updateMany({
-      where: {
-        status: ReservationStatus.ACTIVE,
-        expiresAt: { gt: now },
-        orderItem: { orderId },
-      },
-      data: { status: ReservationStatus.CONSUMED },
-    });
-
-    if (result.count !== orderItems.length) {
-      throw new ConflictException(
-        'No se pudieron consumir todas las reservas del pedido',
+        'Las reservas del pedido expiraron o no coinciden con sus cantidades',
       );
     }
   }
@@ -492,12 +410,35 @@ export class OrdersService {
 
   async update(id: string, user: AuthUser, dto: UpdateOrderDto) {
     return this.prisma.$transaction(async (tx) => {
+      // Serializamos los cambios del pedido con la creación de pagos.
+      await tx.$queryRaw`
+        SELECT id
+        FROM orders
+        WHERE id = ${id}::uuid
+        FOR UPDATE
+      `;
+
       const order = await tx.order.findUnique({
         where: { id },
       });
 
       if (!order) {
         throw new NotFoundException('Pedido no encontrado');
+      }
+
+      // No se permite modificar ni cancelar pedidos con pagos MockPay pendientes.
+      const pendingMockPay = await tx.payment.findFirst({
+        where: {
+          orderId: id,
+          provider: PaymentProvider.MOCKPAY,
+          status: PaymentStatus.PENDING,
+        },
+      });
+
+      if (pendingMockPay) {
+        throw new ConflictException(
+          'No se puede modificar el pedido mientras tenga un intento de pago MockPay pendiente',
+        );
       }
 
       if (
@@ -532,23 +473,8 @@ export class OrdersService {
           throw new ForbiddenException();
         }
 
-        const items = await tx.orderItem.findMany({
-          where: { orderId: id },
-          select: { productId: true },
-        });
-
-        await this.inventory.lockProducts(
-          tx,
-          items.map((item) => item.productId),
-        );
-
-        await tx.inventoryReservation.updateMany({
-          where: {
-            orderItem: { orderId: id },
-            status: ReservationStatus.ACTIVE,
-          },
-          data: { status: ReservationStatus.RELEASED },
-        });
+        // Centralizamos la liberación de reservas en InventoryService.
+        await this.inventory.releaseOrderReservations(tx, id);
       } else if (target === OrderStatus.PAID) {
         if (
           order.source !== OrderSource.MANUAL ||
