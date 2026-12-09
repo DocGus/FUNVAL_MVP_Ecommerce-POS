@@ -16,7 +16,7 @@ import { validateEnvironment } from './config/env.validation';
 
 @Module({
   imports: [
-ConfigModule.forRoot({
+  ConfigModule.forRoot({
   isGlobal: true,
   validate: validateEnvironment,
 }),
