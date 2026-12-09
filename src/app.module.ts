@@ -17,10 +17,10 @@ import { PaymentsModule } from './payments/payments.module';
 
 @Module({
   imports: [
-  ConfigModule.forRoot({
-  isGlobal: true,
-  validate: validateEnvironment,
-}),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validate: validateEnvironment,
+    }),
     ScheduleModule.forRoot(),
     PrismaModule,
     AuthModule,
