@@ -17,6 +17,31 @@ export class InventoryService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  async addStock(productId: string, quantity: number) {
+  return this.prisma.$transaction(async (tx) => {
+    // Bloqueamos el producto para evitar modificaciones simultáneas.
+    await this.lockProducts(tx, [productId]);
+
+    const product = await tx.product.findUnique({
+      where: { id: productId },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Producto no encontrado');
+    }
+
+    // Incrementamos el stock sin modificar las reservas existentes.
+    return tx.product.update({
+      where: { id: productId },
+      data: {
+        stock: {
+          increment: quantity,
+        },
+      },
+    });
+  });
+}
+
   async getReservedQuantities(
     productIds: string[],
     db: InventoryDb = this.prisma,

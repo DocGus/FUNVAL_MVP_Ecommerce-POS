@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -11,12 +12,20 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
+  ApiCreatedResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiQuery,
   ApiTags,
+  ApiUnauthorizedResponse,
+  ApiForbiddenResponse,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
+
 import { ProductsService } from './products.service';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -45,13 +54,16 @@ export class ProductsController {
   @ApiOperation({
     summary: 'Consultar catálogo de productos',
     description:
-      'Público: productos activos sin costo de adquisición. ADMIN y CASHIER: todos los productos y costo de adquisición.',
+      'Endpoint de acceso público. Devuelve productos activos sin costo de adquisición. Si se autentica un usuario ADMIN o CASHIER, devuelve todos los productos y su costo de adquisición.',
   })
   @ApiQuery({
     name: 'categoryId',
     required: false,
     description: 'Filtrar por identificador UUID de categoría',
   })
+  @ApiOkResponse({ description: 'Listado de productos obtenido correctamente.' })
+  @ApiBadRequestResponse({ description: 'El filtro categoryId no tiene un formato válido.' })
+  @ApiUnauthorizedResponse({ description: 'Token inválido, si se proporciona autenticación.' })
   findAll(
     @Query() query: FindProductsQueryDto,
     @Req() request: RequestWithUser,
@@ -71,8 +83,12 @@ export class ProductsController {
   @ApiOperation({
     summary: 'Consultar detalle de un producto',
     description:
-      'Los usuarios internos autorizados también reciben el costo de adquisición.',
+      'Consulta pública del producto. Los usuarios ADMIN y CASHIER autenticados también reciben el costo de adquisición.',
   })
+  @ApiOkResponse({ description: 'Producto encontrado.' })
+  @ApiBadRequestResponse({ description: 'El identificador no es un UUID válido.' })
+  @ApiNotFoundResponse({ description: 'Producto no encontrado.' })
+  @ApiUnauthorizedResponse({ description: 'Token inválido, si se proporciona autenticación.' })
   findOne(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() request: RequestWithUser,
@@ -88,6 +104,11 @@ export class ProductsController {
   @Roles('ADMIN')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Crear producto (solo ADMIN)' })
+  @ApiBody({ type: CreateProductDto })
+  @ApiCreatedResponse({ description: 'Producto creado correctamente.' })
+  @ApiBadRequestResponse({ description: 'Datos del producto inválidos.' })
+  @ApiUnauthorizedResponse({ description: 'Token ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Solo ADMIN puede crear productos.' })
   create(@Body() dto: CreateProductDto) {
     return this.productsService.create(dto);
   }
@@ -99,6 +120,12 @@ export class ProductsController {
   @ApiOperation({
     summary: 'Actualizar o desactivar producto (solo ADMIN)',
   })
+  @ApiBody({ type: UpdateProductDto })
+  @ApiOkResponse({ description: 'Producto actualizado correctamente.' })
+  @ApiBadRequestResponse({ description: 'Datos inválidos o identificador incorrecto.' })
+  @ApiUnauthorizedResponse({ description: 'Token ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Solo ADMIN puede actualizar productos.' })
+  @ApiNotFoundResponse({ description: 'Producto no encontrado.' })
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateProductDto,

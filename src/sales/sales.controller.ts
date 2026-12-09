@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -8,8 +9,16 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBadRequestResponse,
+  ApiBody,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -34,6 +43,15 @@ export class SalesController {
 
   @Post('sales')
   @ApiOperation({ summary: 'Registrar una venta presencial' })
+  @ApiBody({ type: CreateSaleDto })
+  @ApiCreatedResponse({ description: 'Venta POS registrada correctamente.' })
+  @ApiBadRequestResponse({ description: 'Datos de la venta inválidos.' })
+  @ApiUnauthorizedResponse({ description: 'Token ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Se requiere rol ADMIN o CASHIER.' })
+  @ApiNotFoundResponse({ description: 'Producto no encontrado.' })
+  @ApiConflictResponse({
+    description: 'No existe una caja abierta o no hay stock disponible suficiente.',
+  })
   create(
     @Req() request: AuthenticatedRequest,
     @Body() dto: CreateSaleDto,
@@ -46,6 +64,9 @@ export class SalesController {
 
   @Get('sales')
   @ApiOperation({ summary: 'Consultar historial de ventas POS' })
+  @ApiOkResponse({ description: 'Historial de ventas obtenido correctamente.' })
+  @ApiUnauthorizedResponse({ description: 'Token ausente o inválido.' })
+  @ApiForbiddenResponse({ description: 'Se requiere rol ADMIN o CASHIER.' })
   findAll() {
     return this.salesService.findAll();
   }
