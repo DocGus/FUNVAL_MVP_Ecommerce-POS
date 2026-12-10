@@ -1,3 +1,4 @@
+
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -35,8 +36,131 @@ export function configureApp(
     .setVersion('1.0')
     .addBearerAuth()
     .build();
+
   const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('docs', app, swaggerDocument);
+
+  // Indicador visual de identidad autenticada en Swagger UI.
+  const swaggerIdentityScript = `
+    (() => {
+      const badgeId = 'swagger-auth-identity';
+
+      function getAuthorizedToken() {
+        try {
+          const system = window.ui?.getSystem?.();
+          const authorized = system?.authSelectors?.authorized?.();
+
+          if (!authorized) return null;
+
+          const data =
+            typeof authorized.toJS === 'function'
+              ? authorized.toJS()
+              : authorized;
+
+          let token = null;
+
+          function search(value) {
+            if (typeof value === 'string') {
+              const candidate = value.replace(/^Bearer\\s+/i, '').trim();
+
+              if (/^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(candidate)) {
+                token = candidate;
+              }
+
+              return;
+            }
+
+            if (value && typeof value === 'object') {
+              Object.values(value).forEach(search);
+            }
+          }
+
+          search(data);
+          return token;
+        } catch {
+          return null;
+        }
+      }
+
+      function decodePayload(token) {
+        try {
+          const payload = token.split('.')[1];
+          const normalized = payload
+            .replace(/-/g, '+')
+            .replace(/_/g, '/');
+
+          const decoded = atob(
+            normalized + '='.repeat((4 - normalized.length % 4) % 4)
+          );
+
+          return JSON.parse(decoded);
+        } catch {
+          return null;
+        }
+      }
+
+      function updateBadge() {
+        let badge = document.getElementById(badgeId);
+
+        if (!badge && document.body) {
+          badge = document.createElement('div');
+          badge.id = badgeId;
+
+          badge.style.cssText = [
+            'position:fixed',
+            'top:12px',
+            'right:20px',
+            'z-index:99999',
+            'display:none',
+            'padding:10px 16px',
+            'border-radius:8px',
+            'background:#173b2b',
+            'color:#ffffff',
+            'font-family:Arial,sans-serif',
+            'font-size:13px',
+            'font-weight:600',
+            'box-shadow:0 2px 8px rgba(0,0,0,.2)',
+            'max-width:calc(100vw - 40px)',
+            'overflow-wrap:anywhere'
+          ].join(';');
+
+          document.body.appendChild(badge);
+        }
+
+        if (!badge) return;
+
+        const token = getAuthorizedToken();
+
+        if (!token) {
+          badge.style.display = 'none';
+          return;
+        }
+
+        const payload = decodePayload(token);
+
+        if (
+          !payload ||
+          typeof payload.email !== 'string' ||
+          typeof payload.role !== 'string' ||
+          (payload.exp && payload.exp * 1000 <= Date.now())
+        ) {
+          badge.style.display = 'none';
+          return;
+        }
+
+        badge.textContent =
+          '● Autorizado: ' + payload.email + ' · ' + payload.role;
+
+        badge.style.display = 'block';
+      }
+
+      updateBadge();
+      setInterval(updateBadge, 500);
+    })();
+  `;
+
+  SwaggerModule.setup('docs', app, swaggerDocument, {
+    customJsStr: swaggerIdentityScript,
+  });
 }
 
 export async function bootstrap(): Promise<void> {
