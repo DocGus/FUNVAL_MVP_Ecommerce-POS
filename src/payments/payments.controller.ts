@@ -23,6 +23,7 @@ import { PaymentsService } from './payments.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { PaymentCheckoutResponseDto } from './dto/responses/payment-checkout-response.dto';
 
 @ApiTags('Payments')
 @ApiBearerAuth()
@@ -40,8 +41,8 @@ export class PaymentsController {
     description:
       'Crea o reutiliza un intento de pago MockPay para un pedido en línea pendiente del CUSTOMER autenticado. Devuelve los datos del checkout.',
   })
-  @ApiParam({ name: 'id', description: 'UUID del pedido' })
-  @ApiCreatedResponse({ description: 'Intento de pago creado o reutilizado correctamente.' })
+  @ApiParam({ name: 'id', description: 'UUID del pedido', format: 'uuid' })
+  @ApiCreatedResponse({ description: 'Intento de pago creado o reutilizado correctamente.', type: PaymentCheckoutResponseDto })
   @ApiUnauthorizedResponse({ description: 'Token ausente o inválido.' })
   @ApiForbiddenResponse({ description: 'El pedido no pertenece al CUSTOMER autenticado.' })
   @ApiNotFoundResponse({ description: 'Pedido no encontrado.' })

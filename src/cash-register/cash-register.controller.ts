@@ -114,6 +114,7 @@ export class CashRegisterController {
   @ApiParam({
     name: 'id',
     description: 'UUID del registro de caja',
+    format: 'uuid',
   })
   @ApiOkResponse({ description: 'Detalle de caja obtenido correctamente.' })
   @ApiBadRequestResponse({ description: 'El identificador no es un UUID válido.' })

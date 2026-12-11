@@ -103,7 +103,7 @@ export class OrdersController {
     description:
       'Obtiene el detalle de un pedido. CUSTOMER solo puede consultar sus propios pedidos.',
   })
-  @ApiParam({ name: 'id', description: 'UUID del pedido' })
+  @ApiParam({ name: 'id', description: 'UUID del pedido', format: 'uuid' })
   @ApiOkResponse({ description: 'Pedido encontrado.' })
   @ApiUnauthorizedResponse({ description: 'Token ausente o inválido.' })
   @ApiForbiddenResponse({ description: 'El usuario no tiene acceso a este pedido.' })
@@ -122,7 +122,7 @@ export class OrdersController {
     description:
       'Permite a ADMIN o CASHIER actualizar un pedido conforme a las transiciones de estado permitidas por las reglas de negocio.',
   })
-  @ApiParam({ name: 'id', description: 'UUID del pedido' })
+  @ApiParam({ name: 'id', description: 'UUID del pedido', format: 'uuid' })
   @ApiBody({ type: UpdateOrderDto })
   @ApiOkResponse({ description: 'Pedido actualizado correctamente.' })
   @ApiBadRequestResponse({ description: 'Transición de estado o datos inválidos.' })

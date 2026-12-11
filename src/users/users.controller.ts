@@ -22,6 +22,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { UserResponseDto } from './dto/responses/user-response.dto';
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -38,7 +39,7 @@ export class UsersController {
       'Permite a un administrador registrar usuarios internos con los roles admitidos por el DTO, como ADMIN o CASHIER.',
   })
   @ApiBody({ type: CreateUserDto })
-  @ApiCreatedResponse({ description: 'Usuario creado correctamente.' })
+  @ApiCreatedResponse({ description: 'Usuario creado correctamente.', type: UserResponseDto })
   @ApiBadRequestResponse({ description: 'Datos del usuario inválidos.' })
   @ApiUnauthorizedResponse({ description: 'Token ausente o inválido.' })
   @ApiForbiddenResponse({ description: 'Solo ADMIN puede crear usuarios internos.' })

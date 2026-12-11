@@ -19,6 +19,7 @@ import {
 
 import { InventoryService } from './inventory.service';
 import { CreateInventoryEntryDto } from './dto/create-inventory-entry.dto';
+import { InventoryEntryResponseDto } from './dto/responses/inventory-entry-response.dto';
 
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -43,6 +44,7 @@ export class InventoryController {
   @ApiBody({ type: CreateInventoryEntryDto })
   @ApiCreatedResponse({
     description: 'Entrada registrada y existencias actualizadas.',
+    type: InventoryEntryResponseDto,
   })
   @ApiBadRequestResponse({
     description: 'El UUID del producto o la cantidad no son válidos.',
