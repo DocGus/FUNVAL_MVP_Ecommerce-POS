@@ -23,10 +23,6 @@ Para acceder a la documentación, abre la siguiente dirección:
 Los endpoints protegidos requieren autenticación mediante JWT.
 
 1. Ejecuta el endpoint de inicio de sesión (`POST /auth/login`).
-    {
-          "email": "admin@pos.local",
-          "password": "Admin123!"
-    }
 2. Copia el token JWT recibido en la respuesta.
 3. Haz clic en **Authorize** en Swagger UI.
 4. Introduce el token según el formato solicitado por Swagger.
