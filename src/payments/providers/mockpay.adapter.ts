@@ -13,6 +13,7 @@ import {
 } from './payment-provider.interface';
 
 interface MockPayCreateResponse {
+  id_transaccion?: string;
   id_transaction?: string;
   transaction_id?: string;
   transactionId?: string;
@@ -91,6 +92,7 @@ export class MockPayAdapter implements PaymentProviderAdapter {
     }
 
     const transactionId =
+      data.id_transaccion ??
       data.id_transaction ??
       data.transaction_id ??
       data.transactionId ??
