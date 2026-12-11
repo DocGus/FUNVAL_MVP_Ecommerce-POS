@@ -13,8 +13,12 @@ import {
 } from './payment-provider.interface';
 
 interface MockPayCreateResponse {
-  id_transaction: string;
-  checkout_url: string;
+  id_transaction?: string;
+  transaction_id?: string;
+  transactionId?: string;
+  id?: string;
+  checkout_url?: string;
+  checkoutUrl?: string;
 }
 
 @Injectable()
@@ -77,26 +81,43 @@ export class MockPayAdapter implements PaymentProviderAdapter {
     try {
       data = (await response.json()) as MockPayCreateResponse;
     } catch {
+      this.logger.error(
+        'MockPay devolvió una respuesta que no contiene JSON válido.',
+      );
+
       throw new BadGatewayException(
         'MockPay devolvió una respuesta inválida.',
       );
     }
 
+    const transactionId =
+      data.id_transaction ??
+      data.transaction_id ??
+      data.transactionId ??
+      data.id;
+
+    const rawCheckoutUrl =
+      data.checkout_url ?? data.checkoutUrl;
+
     if (
-      typeof data.id_transaction !== 'string' ||
-      !data.id_transaction.trim() ||
-      typeof data.checkout_url !== 'string' ||
-      !data.checkout_url.trim()
+      typeof transactionId !== 'string' ||
+      !transactionId.trim() ||
+      typeof rawCheckoutUrl !== 'string' ||
+      !rawCheckoutUrl.trim()
     ) {
+      this.logger.error(
+        `Estructura de respuesta inesperada de MockPay. Campos recibidos: ${Object.keys(data).join(', ') || 'ninguno'}.`,
+      );
+
       throw new BadGatewayException(
-        'La respuesta de MockPay no contiene los datos de checkout esperados.',
+        'La respuesta de MockPay no contiene los datos de checkout esperados. Revisa los registros del servidor.',
       );
     }
 
     let checkoutUrl: URL;
 
     try {
-      checkoutUrl = new URL(data.checkout_url);
+      checkoutUrl = new URL(rawCheckoutUrl);
     } catch {
       throw new BadGatewayException(
         'MockPay devolvió una URL de checkout inválida.',
@@ -110,7 +131,7 @@ export class MockPayAdapter implements PaymentProviderAdapter {
     }
 
     return {
-      transactionId: data.id_transaction,
+      transactionId: transactionId.trim(),
       checkoutUrl: checkoutUrl.toString(),
     };
   }
