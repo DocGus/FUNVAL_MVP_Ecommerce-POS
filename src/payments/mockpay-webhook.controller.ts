@@ -4,6 +4,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Logger,
   Post,
 } from '@nestjs/common';
 import {
@@ -22,6 +23,8 @@ import { MockPayWebhookResponseDto } from './dto/responses/mockpay-webhook-respo
 @ApiTags('Payments Webhook')
 @Controller('payments/mockpay')
 export class MockPayWebhookController {
+  private readonly logger = new Logger(MockPayWebhookController.name);
+
   constructor(
     private readonly paymentsService: PaymentsService,
   ) {}
@@ -40,6 +43,10 @@ export class MockPayWebhookController {
   async handleWebhook(
     @Body() dto: MockPayWebhookDto,
   ) {
+    this.logger.log(
+      `Webhook recibido: event=${dto.event}, status=${dto.status}, transactionId=${dto.id}`,
+    );
+
     return this.paymentsService.handleMockPayWebhook(dto);
   }
 }
