@@ -1,8 +1,9 @@
-
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { join } from 'path';
 import { AppModule } from './app.module';
 
 export function createGlobalValidationPipe(): ValidationPipe {
@@ -28,6 +29,7 @@ export function configureApp(
   app.enableCors({
     origin: corsOrigins?.length ? corsOrigins : false,
   });
+
   app.enableShutdownHooks();
 
   const swaggerConfig = new DocumentBuilder()
@@ -164,7 +166,11 @@ export function configureApp(
 }
 
 export async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Servir imágenes y archivos estáticos desde la carpeta public.
+  app.useStaticAssets(join(process.cwd(), 'public'));
+
   const configService = app.get(ConfigService);
 
   configureApp(app, configService);
