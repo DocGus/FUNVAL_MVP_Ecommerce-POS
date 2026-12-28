@@ -90,11 +90,15 @@ class MockPayWebhookExceptionFilter implements ExceptionFilter {
       typeof bodyMessage === 'string'
         ? bodyMessage
         : undefined;
+    const validationMessages = isDtoValidationRejection
+      ? ` validationMessages=${JSON.stringify(bodyMessage)}`
+      : '';
 
     const logLine =
       `event=${isDtoValidationRejection ? 'webhook.dto_rejected' : 'webhook.exception'} ` +
       `correlationId=${correlationId} status=${status} exception=${exceptionName}` +
-      (safeReason ? ` reason=${JSON.stringify(safeReason)}` : '');
+      (safeReason ? ` reason=${JSON.stringify(safeReason)}` : '') +
+      validationMessages;
 
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(logLine);
