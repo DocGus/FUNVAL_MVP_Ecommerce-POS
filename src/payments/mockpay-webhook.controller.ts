@@ -1,11 +1,18 @@
 
 import {
+  ArgumentsHost,
+  BadRequestException,
   Body,
+  Catch,
   Controller,
+  ExceptionFilter,
+  HttpException,
   HttpCode,
   HttpStatus,
   Logger,
   Post,
+  Req,
+  UseFilters,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -15,13 +22,93 @@ import {
   ApiNotFoundResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 
 import { PaymentsService } from './payments.service';
 import { MockPayWebhookDto } from './dto/mockpay-webhook.dto';
 import { MockPayWebhookResponseDto } from './dto/responses/mockpay-webhook-response.dto';
 
+interface CorrelatedRequest {
+  correlationId?: string;
+}
+
+@Catch()
+class MockPayWebhookExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(
+    MockPayWebhookExceptionFilter.name,
+  );
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const http = host.switchToHttp();
+    const request = http.getRequest<CorrelatedRequest>();
+    const response = http.getResponse<Response>();
+    const correlationId = request.correlationId ?? 'missing';
+
+    const isHttpException = exception instanceof HttpException;
+    const status = isHttpException
+      ? exception.getStatus()
+      : HttpStatus.INTERNAL_SERVER_ERROR;
+
+    let responseBody: unknown;
+
+    if (isHttpException) {
+      const exceptionResponse = exception.getResponse();
+
+      responseBody =
+        typeof exceptionResponse === 'object' &&
+        exceptionResponse !== null
+          ? exceptionResponse
+          : {
+              statusCode: status,
+              message: exceptionResponse,
+            };
+    } else {
+      responseBody = {
+        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+        message: 'Internal server error',
+      };
+    }
+
+    const bodyMessage =
+      typeof responseBody === 'object' &&
+      responseBody !== null &&
+      'message' in responseBody
+        ? (responseBody as { message?: unknown }).message
+        : undefined;
+
+    const isDtoValidationRejection =
+      exception instanceof BadRequestException &&
+      Array.isArray(bodyMessage);
+
+    const exceptionName =
+      exception instanceof Error
+        ? exception.name
+        : 'UnknownException';
+
+    const safeReason =
+      exception instanceof HttpException &&
+      typeof bodyMessage === 'string'
+        ? bodyMessage
+        : undefined;
+
+    const logLine =
+      `event=${isDtoValidationRejection ? 'webhook.dto_rejected' : 'webhook.exception'} ` +
+      `correlationId=${correlationId} status=${status} exception=${exceptionName}` +
+      (safeReason ? ` reason=${JSON.stringify(safeReason)}` : '');
+
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      this.logger.error(logLine);
+    } else {
+      this.logger.warn(logLine);
+    }
+
+    response.status(status).json(responseBody);
+  }
+}
+
 @ApiTags('Payments Webhook')
 @Controller('payments/mockpay')
+@UseFilters(MockPayWebhookExceptionFilter)
 export class MockPayWebhookController {
   private readonly logger = new Logger(MockPayWebhookController.name);
 
@@ -42,11 +129,20 @@ export class MockPayWebhookController {
   @ApiNotFoundResponse({ description: 'No existe un pago MockPay asociado a la transacción.' })
   async handleWebhook(
     @Body() dto: MockPayWebhookDto,
+    @Req() request: CorrelatedRequest,
   ) {
+    const correlationId = request.correlationId ?? 'missing';
+
     this.logger.log(
-      `Webhook recibido: event=${dto.event}, status=${dto.status}, transactionId=${dto.id}`,
+      `event=webhook.dto_accepted correlationId=${correlationId} eventType=${dto.event} paymentStatus=${dto.status} transactionId=${dto.id}`,
     );
 
-    return this.paymentsService.handleMockPayWebhook(dto);
+    const result = await this.paymentsService.handleMockPayWebhook(dto);
+
+    this.logger.log(
+      `event=webhook.processed correlationId=${correlationId} result=${JSON.stringify(result)}`,
+    );
+
+    return result;
   }
 }

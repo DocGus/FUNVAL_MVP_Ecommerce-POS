@@ -1,10 +1,54 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import type { NextFunction, Request, Response } from 'express';
 import { join } from 'path';
 import { AppModule } from './app.module';
+
+const webhookHttpLogger = new Logger('MockPayWebhookHttp');
+
+function registerWebhookObservability(app: INestApplication): void {
+  app.use(
+    (
+      req: Request & { correlationId?: string },
+      res: Response,
+      next: NextFunction,
+    ) => {
+      if (
+        req.method !== 'POST' ||
+        req.path !== '/payments/mockpay/webhook'
+      ) {
+        next();
+        return;
+      }
+
+      const incomingId = req.header('x-correlation-id');
+      const correlationId =
+        typeof incomingId === 'string' &&
+        /^[A-Za-z0-9._:-]{1,100}$/.test(incomingId)
+          ? incomingId
+          : randomUUID();
+
+      req.correlationId = correlationId;
+      res.setHeader('X-Correlation-ID', correlationId);
+
+      webhookHttpLogger.log(
+        `event=webhook.http_received correlationId=${correlationId} method=${req.method} path=${req.path}`,
+      );
+
+      res.on('finish', () => {
+        webhookHttpLogger.log(
+          `event=webhook.http_response correlationId=${correlationId} status=${res.statusCode}`,
+        );
+      });
+
+      next();
+    },
+  );
+}
 
 export function createGlobalValidationPipe(): ValidationPipe {
   return new ValidationPipe({
@@ -18,6 +62,7 @@ export function configureApp(
   app: INestApplication,
   configService: ConfigService,
 ): void {
+  registerWebhookObservability(app);
   app.useGlobalPipes(createGlobalValidationPipe());
 
   const configuredOrigins = configService.get<string>('CORS_ORIGIN');
