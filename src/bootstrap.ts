@@ -10,6 +10,70 @@ import { AppModule } from './app.module';
 
 const webhookHttpLogger = new Logger('MockPayWebhookHttp');
 
+function getJsonType(value: unknown): string {
+  if (value === null) {
+    return 'null';
+  }
+
+  if (Array.isArray(value)) {
+    return 'array';
+  }
+
+  return typeof value;
+}
+
+function isJsonObject(
+  value: unknown,
+): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function describeObjectPropertyTypes(
+  value: Record<string, unknown>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(value).map(([name, propertyValue]) => [
+      name,
+      getJsonType(propertyValue),
+    ]),
+  );
+}
+
+function describeWebhookPayload(body: unknown): string {
+  if (!isJsonObject(body)) {
+    return JSON.stringify({ bodyType: getJsonType(body) });
+  }
+
+  const properties = Object.fromEntries(
+    Object.entries(body).map(([name, value]) => {
+      if (isJsonObject(value)) {
+        return [name, {
+          type: 'object',
+          properties: describeObjectPropertyTypes(value),
+        }];
+      }
+
+      if (Array.isArray(value)) {
+        const objectItemProperties = value
+          .filter(isJsonObject)
+          .map(describeObjectPropertyTypes);
+
+        return [name, {
+          type: 'array',
+          itemTypes: [...new Set(value.map(getJsonType))],
+          ...(objectItemProperties.length > 0
+            ? { objectItemProperties }
+            : {}),
+        }];
+      }
+
+      return [name, { type: getJsonType(value) }];
+    }),
+  );
+
+  return JSON.stringify({ bodyType: 'object', properties });
+}
+
 function registerWebhookObservability(app: INestApplication): void {
   app.use(
     (
@@ -37,6 +101,9 @@ function registerWebhookObservability(app: INestApplication): void {
 
       webhookHttpLogger.log(
         `event=webhook.http_received correlationId=${correlationId} method=${req.method} path=${req.path}`,
+      );
+      webhookHttpLogger.log(
+        `event=webhook.payload_shape correlationId=${correlationId} shape=${describeWebhookPayload(req.body)}`,
       );
 
       res.on('finish', () => {
