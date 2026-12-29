@@ -18,6 +18,7 @@ Se recomienda leer este documento en formato prevew (Markdown)
   - [Cajero (CASHIER)](#cajero-cashier)
   - [Cliente (CUSTOMER)](#cliente-customer)
 - [Infraestructura tecnológica](#infraestructura-tecnológica)
+- [Estado de la integración MockPay](#estado-de-la-integración-mockpay)
 - [Estrategia de desarrollo](#estrategia-de-desarrollo)
 - [Diagrama entidad-relación](#diagrama-entidad-relación)
 - [Instalación y ejecución](#instalación-y-ejecución)
@@ -71,6 +72,18 @@ El sistema conecta las actividades de administradores, cajeros y clientes median
 La infraestructura del proyecto se construyó aplicando los conocimientos adquiridos durante la formación en FUNVAL. Utilizamos **Node.js, TypeScript y NestJS** para desarrollar una API REST modular, organizada mediante módulos, controladores, servicios y DTOs. Aprovechamos el sistema de decoradores de NestJS para configurar rutas, componentes y comportamientos de la aplicación, junto con mecanismos de validación mediante Pipes y DTOs. Para proteger los recursos implementamos autenticación con **Passport y JWT**, autorización mediante **Guards** y control de acceso basado en roles. También aplicamos hashing de contraseñas con `bcryptjs`, manejo de excepciones HTTP y documentación de endpoints mediante **Swagger/OpenAPI**. La persistencia se implementó con **PostgreSQL y Prisma ORM**, utilizando relaciones, restricciones y transacciones para mantener la integridad de los datos.
 
 Adicionalmente, incorporamos herramientas y mecanismos complementarios para completar la solución y llevarla a un entorno funcional. Utilizamos **Prisma Migrate** para gestionar las migraciones, **Supabase** como proveedor de PostgreSQL y **Render** para desplegar la API. Integramos **MockPay Sandbox** mediante comunicación Backend-to-Backend, checkout alojado y webhooks para procesar notificaciones de pago. También utilizamos `@nestjs/schedule` para automatizar la expiración de reservas de inventario, variables de entorno para gestionar la configuración y **Git/GitHub** para el control de versiones.
+
+## Estado de la integración MockPay
+
+El flujo de pago online crea una intención en MockPay y devuelve su `checkout_url`. La confirmación del pedido se realiza mediante `POST /payments/mockpay/webhook`; la redirección del checkout no se usa como confirmación de pago.
+
+Inicialmente, MockPay enviaba la notificación al endpoint webhook, pero la aplicación respondía HTTP 400 porque cinco propiedades adicionales del payload real no estaban declaradas en `MockPayWebhookDto`. Se incorporaron los campos observados al DTO y se volvió a desplegar la corrección.
+
+En una operación controlada en producción se verificó que MockPay envió el evento `payment.succeeded`, el backend aceptó el payload y respondió HTTP 200. La consulta posterior confirmó el pedido como `PAID`, el pago como `SUCCEEDED` y la reserva de inventario como `CONSUMED`.
+
+Para aceptar el payload observado, `MockPayWebhookDto` reconoce `card_brand`, `last4`, `customer_phone`, `customer_address` y `customer_zip` como campos opcionales de texto. La validación global conserva `whitelist: true` y `forbidNonWhitelisted: true`. La instrumentación temporal del webhook registra correlación, resultado y estructura de campos sin guardar valores personales o financieros.
+
+La verificación cubrió el flujo exitoso. El evento `payment.failed` todavía no cuenta con una prueba completa documentada. Tampoco se ha confirmado en la documentación disponible de MockPay un mecanismo criptográfico para autenticar el webhook; esta limitación permanece abierta. El detalle de la auditoría y la evidencia de la sesión están en [`Docu/09.0_audit.md`](Docu/09.0_audit.md) y [`Docu/10.0_log.md`](Docu/10.0_log.md).
 
 ## Estrategia de desarrollo
 
