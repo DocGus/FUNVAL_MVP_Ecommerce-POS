@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -74,7 +74,7 @@ function describeWebhookPayload(body: unknown): string {
   return JSON.stringify({ bodyType: 'object', properties });
 }
 
-function registerWebhookObservability(app: INestApplication): void {
+function registerWebhookObservability(app: NestExpressApplication): void {
   app.use(
     (
       req: Request & { correlationId?: string },
@@ -126,9 +126,10 @@ export function createGlobalValidationPipe(): ValidationPipe {
 }
 
 export function configureApp(
-  app: INestApplication,
+  app: NestExpressApplication,
   configService: ConfigService,
 ): void {
+  app.useBodyParser('json');
   registerWebhookObservability(app);
   app.useGlobalPipes(createGlobalValidationPipe());
 
