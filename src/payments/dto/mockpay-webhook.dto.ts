@@ -54,6 +54,31 @@ export class MockPayWebhookDto {
   @IsIn(['SUCCEEDED', 'FAILED'])
   status: 'SUCCEEDED' | 'FAILED';
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  card_brand?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  last4?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  customer_phone?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  customer_address?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  customer_zip?: string;
+
   @ApiPropertyOptional({
     example: null,
     nullable: true,
